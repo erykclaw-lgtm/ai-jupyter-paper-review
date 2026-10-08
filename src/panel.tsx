@@ -61,7 +61,15 @@ class ErrorBoundary extends React.Component<
 
 export function PaperReviewPanel(): React.ReactElement {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [model, setModel] = useState('claude-sonnet-4-6');
+  // Model id + reasoning effort are chosen together in one dropdown.
+  // ModelSelector corrects a stale/unavailable model once the live list loads.
+  const [model, setModel] = useState('claude-opus-5-5');
+  const [effort, setEffort] = useState<string | null>('high');
+
+  const handleModelChange = useCallback((m: string, e: string | null) => {
+    setModel(m);
+    setEffort(e);
+  }, []);
   const [activeTab, setActiveTab] = useState<'chat' | 'notebooks'>('chat');
 
   // Reference to ChatPanel's sendMessage for prompt bank
@@ -75,6 +83,9 @@ export function PaperReviewPanel(): React.ReactElement {
       const session = await getSession(sessionId);
       if (session.model) {
         setModel(session.model);
+      }
+      if (session.effort !== undefined) {
+        setEffort(session.effort ?? null);
       }
     } catch (err) {
       console.error('Failed to load session details:', err);
@@ -108,11 +119,12 @@ export function PaperReviewPanel(): React.ReactElement {
       <div className="pr-panel">
         {/* Sidebar controls */}
         <div className="pr-sidebar-controls">
-          <ModelSelector value={model} onChange={setModel} />
+          <ModelSelector value={model} effort={effort} onChange={handleModelChange} />
 
           <SessionList
             activeSessionId={activeSessionId}
             model={model}
+            effort={effort}
             onSessionSelect={handleSessionSelect}
             onSessionCreated={handleSessionCreated}
             onSessionDeleted={handleSessionDeletedFull}
@@ -141,6 +153,7 @@ export function PaperReviewPanel(): React.ReactElement {
             <ChatPanel
               sessionId={activeSessionId}
               model={model}
+              effort={effort}
               pendingPrompt={pendingPrompt}
               onPromptConsumed={handlePromptConsumed}
             />

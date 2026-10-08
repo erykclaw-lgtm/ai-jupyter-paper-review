@@ -81,9 +81,11 @@ class BridgeRouter:
         return self.claude
 
     # ---- pass-through to the right bridge ----
-    async def start_message(self, session_id, message, model=None, images=None):
+    async def start_message(self, session_id, message, model=None, images=None, effort=None):
         bridge = self._bridge_for_model(model) if model else self._bridge_for_session(session_id)
-        return await bridge.start_message(session_id, message, model=model, images=images)
+        return await bridge.start_message(
+            session_id, message, model=model, images=images, effort=effort
+        )
 
     async def subscribe(self, session_id, from_index=0):
         bridge = self._bridge_for_session(session_id)
@@ -201,6 +203,7 @@ class ChatHandler(APIHandler):
         session_id = body.get("session_id")
         message = body.get("message", "")
         model = body.get("model")
+        effort = body.get("effort")
         images = body.get("images") or []
 
         _debug(
@@ -223,7 +226,9 @@ class ChatHandler(APIHandler):
 
         # Start background task (saves user message immediately)
         try:
-            await bridge.start_message(session_id, message, model=model, images=images)
+            await bridge.start_message(
+                session_id, message, model=model, images=images, effort=effort
+            )
         except RuntimeError as e:
             self.set_status(409)
             self.finish(json.dumps({"error": str(e)}))
@@ -322,6 +327,8 @@ class SessionHandler(APIHandler):
             session.paper_title = body["paper_title"]
         if "model" in body:
             session.model = body["model"]
+        if "effort" in body:
+            session.effort = body["effort"]
 
         bridge._save_session(session)
         self.finish(json.dumps({"updated": True}))

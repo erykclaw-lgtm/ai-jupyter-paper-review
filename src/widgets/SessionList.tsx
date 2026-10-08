@@ -11,6 +11,7 @@ import {
 interface SessionListProps {
   activeSessionId: string | null;
   model: string;
+  effort?: string | null;
   onSessionSelect: (sessionId: string) => void;
   onSessionCreated: (sessionId: string) => void;
   onSessionDeleted?: (sessionId: string) => void;
@@ -19,6 +20,7 @@ interface SessionListProps {
 export function SessionList({
   activeSessionId,
   model,
+  effort,
   onSessionSelect,
   onSessionCreated,
   onSessionDeleted,
@@ -57,7 +59,7 @@ export function SessionList({
   const handleNew = useCallback(async () => {
     setIsLoading(true);
     try {
-      const { session_id } = await createSession(undefined, model);
+      const { session_id } = await createSession(undefined, model, effort);
       onSessionCreated(session_id);
       await loadSessions();
     } catch (err) {
@@ -65,7 +67,7 @@ export function SessionList({
     } finally {
       setIsLoading(false);
     }
-  }, [model, onSessionCreated, loadSessions]);
+  }, [model, effort, onSessionCreated, loadSessions]);
 
   const handleDelete = useCallback(
     async (e: React.MouseEvent, sessionId: string) => {

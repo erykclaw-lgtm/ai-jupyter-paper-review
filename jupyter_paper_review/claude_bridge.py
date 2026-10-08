@@ -238,6 +238,9 @@ class SessionInfo:
     system_prompt: str = ""
     created_at: str = ""
     messages: list = field(default_factory=list)
+    # Reasoning effort for this session (low|medium|high|xhigh|max, plus
+    # ultra on some GPT models). None = use the provider's default.
+    effort: str | None = None
     # Provider-specific resume IDs. Only one is set at a time based on
     # which provider the session's current model belongs to.
     codex_thread_id: str | None = None
@@ -250,6 +253,9 @@ class ClientEntry:
     client: ClaudeSDKClient
     lock: asyncio.Lock
     connected: bool = False
+    # Effort the client was constructed with. The SDK has no set_effort(), so
+    # changing it requires rebuilding the client (see _get_or_create_client).
+    effort: str | None = None
 
 
 class SessionStream:
@@ -355,11 +361,17 @@ class ClaudeBridge:
 
     # Used when live discovery fails (no creds, offline, non-macOS without a
     # credentials file, token expired). Kept current as a sensible default.
+    _FALLBACK_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+
     _FALLBACK_MODELS = [
-        {"id": "claude-sonnet-5", "name": "Claude Sonnet 5", "tier": "sonnet"},
-        {"id": "claude-fable-5", "name": "Claude Fable 5", "tier": "fable"},
-        {"id": "claude-opus-4-8", "name": "Claude Opus 4.8", "tier": "opus"},
-        {"id": "claude-haiku-4-5-20251001", "name": "Claude Haiku 4.5", "tier": "haiku"},
+        {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "tier": "opus",
+         "efforts": _FALLBACK_EFFORTS},
+        {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "tier": "sonnet",
+         "efforts": _FALLBACK_EFFORTS},
+        {"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "tier": "haiku",
+         "efforts": _FALLBACK_EFFORTS},
+        {"id": "claude-fable-5-1", "name": "Claude Fable 5.1", "tier": "fable",
+         "efforts": _FALLBACK_EFFORTS},
     ]
 
     @staticmethod
@@ -372,6 +384,28 @@ class ClaudeBridge:
         """
         m = re.match(r"claude-([a-z]+)", model_id)
         return m.group(1) if m else "claude"
+
+    # Order we present efforts in; also the order the UI renders them.
+    _EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "ultra"]
+
+    @classmethod
+    def _supported_efforts(cls, model_obj: dict) -> list[str]:
+        """Read a model's supported reasoning efforts from the models API.
+
+        Shape is ``capabilities.effort = {supported: bool, low: {...}, ...}``.
+        Returns [] when the model doesn't advertise effort support, which the
+        UI treats as "no effort choices for this model".
+        """
+        eff = (model_obj.get("capabilities") or {}).get("effort") or {}
+        if not eff.get("supported"):
+            return []
+        out = []
+        for name in cls._EFFORT_ORDER:
+            val = eff.get(name)
+            ok = val.get("supported") if isinstance(val, dict) else bool(val)
+            if ok:
+                out.append(name)
+        return out
 
     @staticmethod
     def _read_oauth_token() -> str | None:
@@ -498,6 +532,7 @@ class ClaudeBridge:
                 "id": mid,
                 "name": m.get("display_name") or mid,
                 "tier": tier,
+                "efforts": self._supported_efforts(m),
             })
         return models or list(self._FALLBACK_MODELS)
 
@@ -675,6 +710,9 @@ class ClaudeBridge:
             env=env,
         )
 
+        if session.effort:
+            kwargs["effort"] = session.effort
+
         if cli_path:
             kwargs["cli_path"] = cli_path
 
@@ -723,9 +761,17 @@ class ClaudeBridge:
 
         if session_id in self._clients:
             entry = self._clients[session_id]
-            if entry.connected:
+            if entry.connected and entry.effort == session.effort:
                 _debug(f"  Reusing existing client for session {session_id}")
                 return entry
+            if entry.connected:
+                # Effort changed — ClaudeAgentOptions is fixed at construction,
+                # so the client has to be rebuilt to pick up the new value.
+                _debug(
+                    f"  Effort changed ({entry.effort} -> {session.effort}); "
+                    f"rebuilding client for {session_id}"
+                )
+                await self._close_client(session_id)
 
         resume_id = session.claude_session_id if not skip_resume else None
 
@@ -742,6 +788,7 @@ class ClaudeBridge:
         entry = ClientEntry(
             client=client,
             lock=asyncio.Lock(),
+            effort=session.effort,
         )
 
         await client.connect()
@@ -820,6 +867,7 @@ class ClaudeBridge:
         message: str,
         model: str | None = None,
         images: list[dict] | None = None,
+        effort: str | None = None,
     ) -> None:
         """Save the user message and start a background streaming task.
 
@@ -842,6 +890,8 @@ class ClaudeBridge:
         # Persist the user question NOW so it can never be lost
         if model:
             session.model = model
+        if effort:
+            session.effort = effort
         user_msg: dict = {"role": "user", "content": message}
         if attachments:
             user_msg["attachments"] = [

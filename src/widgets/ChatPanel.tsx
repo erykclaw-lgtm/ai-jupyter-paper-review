@@ -79,6 +79,8 @@ const MessageList = React.memo(function MessageList({
 interface ChatPanelProps {
   sessionId: string | null;
   model: string;
+  /** Reasoning effort to send with each message (null = provider default). */
+  effort?: string | null;
   /** A prompt injected from the prompt bank — auto-sends when set */
   pendingPrompt?: string | null;
   onPromptConsumed?: () => void;
@@ -87,6 +89,7 @@ interface ChatPanelProps {
 export function ChatPanel({
   sessionId,
   model,
+  effort,
   pendingPrompt,
   onPromptConsumed,
 }: ChatPanelProps): React.ReactElement {
@@ -340,7 +343,8 @@ export function ChatPanel({
           userMessage,
           model,
           controller.signal,
-          images
+          images,
+          effort
         )) {
           if (activeSessionRef.current !== mySessionId) break;
           if (event.type === 'done') receivedDone = true;
@@ -377,7 +381,7 @@ export function ChatPanel({
         streamingTextRef.current = '';
       }
     },
-    [sessionId, isStreaming, model, processEvent]
+    [sessionId, isStreaming, model, effort, processEvent]
   );
 
   // -------------------------------------------------------------------

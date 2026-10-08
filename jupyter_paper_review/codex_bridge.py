@@ -31,12 +31,14 @@ try:
     )
     from openai_codex import Sandbox
     from openai_codex.errors import CodexError, TransportClosedError
+    from openai_codex.generated.v2_all import ReasoningEffort
     CODEX_AVAILABLE = True
 except ImportError:
     CODEX_AVAILABLE = False
     CodexConfig = None  # type: ignore
     AsyncCodex = None  # type: ignore
     Sandbox = None  # type: ignore
+    ReasoningEffort = None  # type: ignore
 
 # Reuse storage primitives + session model from claude_bridge so both
 # providers read/write the same on-disk format.
@@ -169,10 +171,17 @@ class CodexBridge:
                 for m in result.data:
                     if getattr(m, "hidden", False):
                         continue
+                    efforts = []
+                    for e in (getattr(m, "supported_reasoning_efforts", None) or []):
+                        val = getattr(e, "reasoning_effort", None) or e
+                        val = getattr(val, "value", val)
+                        if val not in ("none", "minimal"):
+                            efforts.append(str(val))
                     models.append({
                         "id": m.id,
                         "name": getattr(m, "display_name", None) or m.id,
                         "tier": "gpt5",
+                        "efforts": efforts,
                         "description": getattr(m, "description", None) or "",
                         "is_default": bool(getattr(m, "is_default", False)),
                     })
@@ -303,6 +312,7 @@ class CodexBridge:
         message: str,
         model: str | None = None,
         images: list[dict] | None = None,
+        effort: str | None = None,
     ) -> None:
         """Save the user message and kick off the background streaming task.
 
@@ -321,6 +331,8 @@ class CodexBridge:
 
         if model:
             session.model = model
+        if effort:
+            session.effort = effort
         user_msg: dict = {"role": "user", "content": message}
         if attachments:
             user_msg["attachments"] = [
@@ -436,8 +448,15 @@ class CodexBridge:
             turn_input: list = [TextInput(message)]
             for a in (attachments or []):
                 turn_input.append(LocalImageInput(path=a["path"]))
+            turn_kwargs: dict = {}
+            if session.effort:
+                # Codex takes effort per turn, so no client rebuild is needed.
+                try:
+                    turn_kwargs["effort"] = ReasoningEffort(session.effort)
+                except ValueError:
+                    _debug(f"  Unknown effort {session.effort!r}; using default")
             async with entry.lock:
-                turn = await entry.thread.turn(turn_input)
+                turn = await entry.thread.turn(turn_input, **turn_kwargs)
                 self._active_turns[session_id] = turn
 
                 try:

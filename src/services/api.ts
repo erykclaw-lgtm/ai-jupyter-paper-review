@@ -102,6 +102,7 @@ export interface SessionDetail {
   paper_url: string | null;
   paper_title: string | null;
   model: string;
+  effort?: string | null;
   system_prompt: string;
   created_at: string;
   messages: Array<{ role: string; content: string; attachments?: Attachment[] }>;
@@ -111,6 +112,8 @@ export interface ModelInfo {
   id: string;
   name: string;
   tier: string;
+  /** Reasoning efforts this model supports, weakest first. Empty = none. */
+  efforts?: string[];
 }
 
 export interface NotebookInfo {
@@ -128,7 +131,8 @@ export async function* streamChat(
   message: string,
   model?: string,
   signal?: AbortSignal,
-  images?: ChatImage[]
+  images?: ChatImage[],
+  effort?: string | null
 ): AsyncGenerator<StreamEvent> {
   const settings = getSettings();
   const url = apiUrl('chat');
@@ -140,6 +144,7 @@ export async function* streamChat(
       session_id: sessionId,
       message,
       model,
+      effort: effort || undefined,
       images: images && images.length > 0 ? images : undefined,
     }),
     signal,
@@ -186,14 +191,15 @@ export async function* streamChat(
  */
 export async function createSession(
   paperUrl?: string,
-  model?: string
+  model?: string,
+  effort?: string | null
 ): Promise<{ session_id: string }> {
   const settings = getSettings();
   const response = await ServerConnection.makeRequest(
     apiUrl('sessions'),
     {
       method: 'POST',
-      body: JSON.stringify({ paper_url: paperUrl, model }),
+      body: JSON.stringify({ paper_url: paperUrl, model, effort: effort || undefined }),
     },
     settings
   );
@@ -235,7 +241,7 @@ export async function getSession(sessionId: string): Promise<SessionDetail> {
  */
 export async function updateSession(
   sessionId: string,
-  updates: { paper_title?: string; model?: string }
+  updates: { paper_title?: string; model?: string; effort?: string | null }
 ): Promise<void> {
   const settings = getSettings();
   const response = await ServerConnection.makeRequest(
