@@ -619,18 +619,13 @@ def _notebook_to_latex(abs_path: str) -> tuple[str, dict]:
 # LaTeX preamble snippet injected before \begin{document}. Maps Unicode symbols
 # that Latin Modern lacks to standard LaTeX commands (amssymb) rather than a
 # fallback font — so no system font (DejaVu Sans etc.) needs to be installed.
-# \ensuremath lets each symbol work in both text and math contexts. Also caps
-# image width so large figures don't overflow ("Dimension too large").
+# \ensuremath lets each symbol work in both text and math contexts. Image width is
+# left to nbconvert's own template, which caps it; a second cap here shrank every
+# picture to 0.15 inches.
 _UNICODE_FONT_PATCH = r"""
-% -- paper-review patch: font-independent Unicode symbols + image sizing --
+% -- paper-review patch: font-independent Unicode symbols --
 \usepackage{amssymb}
 \usepackage{newunicodechar}
-% Cap every image at text width without upscaling smaller ones.
-\usepackage[export]{adjustbox}
-\makeatletter
-\providecommand{\maxwidth}{\ifdim\Gin@nat@width>\linewidth\linewidth\else\Gin@nat@width\fi}
-\makeatother
-\setkeys{Gin}{width=\maxwidth,keepaspectratio}
 % Arrows
 \newunicodechar{→}{\ensuremath{\rightarrow}}
 \newunicodechar{←}{\ensuremath{\leftarrow}}
@@ -678,6 +673,13 @@ _UNICODE_FONT_PATCH = r"""
 \newunicodechar{…}{\ldots}
 \newunicodechar{—}{\textemdash}
 \newunicodechar{–}{\textendash}
+% Commands this math font has no sign for (it would print nothing) or doesn't define
+\AtBeginDocument{%
+  \renewcommand{\setminus}{\smallsetminus}%
+  \providecommand{\coloneqq}{\mathrel{:=}}%
+  \providecommand{\eqqcolon}{\mathrel{=:}}%
+  \providecommand{\mathbbm}[1]{\mathbf{#1}}%
+}
 % -- end patch --
 """
 
@@ -698,12 +700,12 @@ def _patch_tex(tex_body: str) -> str:
     #    Pandoc sometimes wraps align inside display-math delimiters.
     #    Remove the outer \[...\] when it just wraps an align environment.
     tex_body = re.sub(
-        r"\\\[\s*\\begin\{(align\*?|aligned\*?|gather\*?|equation\*?)\}",
+        r"\\\[\s*\\begin\{(align\*?|gather\*?|equation\*?)\}",
         r"\\begin{\1}",
         tex_body,
     )
     tex_body = re.sub(
-        r"\\end\{(align\*?|aligned\*?|gather\*?|equation\*?)\}\s*\\\]",
+        r"\\end\{(align\*?|gather\*?|equation\*?)\}\s*\\\]",
         r"\\end{\1}",
         tex_body,
     )

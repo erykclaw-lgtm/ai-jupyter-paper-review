@@ -13,7 +13,6 @@ import os
 import re
 import sys
 import time
-import uuid
 from dataclasses import dataclass
 from typing import AsyncIterator
 
