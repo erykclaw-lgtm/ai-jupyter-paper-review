@@ -513,6 +513,37 @@ class CancelHandler(APIHandler):
         self.finish(json.dumps({"cancelled": cancelled}))
 
 
+class TranscribeHandler(APIHandler):
+    """POST /api/paper-review/transcribe — body is a WAV recording; returns {"text"}.
+
+    Transcribed on this Mac (see transcribe.py); audio never leaves the machine.
+    """
+
+    @web.authenticated
+    async def post(self):
+        from . import transcribe as stt
+
+        audio = self.request.body
+        if not audio:
+            self.set_status(400)
+            self.finish(json.dumps({"error": "empty recording"}))
+            return
+        if len(audio) > 50 * 1024 * 1024:
+            self.set_status(413)
+            self.finish(json.dumps({"error": "Recording is too long."}))
+            return
+        lang = self.get_query_argument("lang", "en-US")
+        if not re.fullmatch(r"[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*", lang):
+            lang = "en-US"
+        try:
+            text = await stt.transcribe(audio, lang)
+        except stt.TranscribeError as e:
+            self.set_status(503 if not stt.available() else 500)
+            self.finish(json.dumps({"error": str(e)}))
+            return
+        self.finish(json.dumps({"text": text}))
+
+
 def _convert_svg_outputs_to_pdf(nb) -> int:
     """Rewrite ``image/svg+xml`` cell outputs to ``application/pdf`` in place.
 
@@ -901,6 +932,7 @@ def setup_handlers(web_app):
         (route(r"attachments/(.+)"), AttachmentHandler),
         (route("export-pdf"), ExportPdfHandler),
         (route("export-latex"), ExportLatexHandler),
+        (route("transcribe"), TranscribeHandler),
     ]
     web_app.add_handlers(host_pattern, handlers)
     logger.info(f"Paper Review API handlers registered at {base_url}api/paper-review/")

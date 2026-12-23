@@ -567,6 +567,64 @@
   background: var(--jp-error-color0) !important;
 }
 
+.pr-chat-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pr-chat-actions .pr-chat-send-btn {
+  align-self: auto;
+}
+
+.pr-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border: 1px solid var(--jp-border-color1);
+  border-radius: 4px;
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  cursor: pointer;
+  font-size: var(--jp-ui-font-size1);
+}
+
+.pr-mic-btn:hover:not(:disabled) {
+  background: var(--jp-layout-color2);
+}
+
+.pr-mic-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pr-mic-btn.pr-mic-on {
+  border-color: var(--jp-error-color1);
+  color: var(--jp-error-color1);
+  animation: pr-mic-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pr-mic-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(211, 47, 47, 0.35); }
+  50% { box-shadow: 0 0 0 4px rgba(211, 47, 47, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-mic-btn.pr-mic-on { animation: none; }
+}
+
+.pr-dictation-note {
+  font-size: var(--jp-ui-font-size0);
+  color: var(--jp-ui-font-color2);
+  font-style: italic;
+}
+
+.pr-dictation-error {
+  color: var(--jp-error-color1);
+  font-style: normal;
+}
+
 /* ==================== Prompt Bank ==================== */
 
 .pr-prompt-bank {

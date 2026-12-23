@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useDictation } from './useDictation';
 import {
   streamChat,
   getSession,
@@ -402,9 +403,24 @@ export function ChatPanel({
     }
   }, [pendingPrompt, sessionId, isStreaming, doSend, onPromptConsumed]);
 
-  const handleSend = useCallback(() => {
+  // Voice-to-text: finished phrases are appended to the input box, so you can
+  // edit before sending.
+  const dictation = useDictation(text => {
+    if (!text) return;
+    setInput(prev => (prev && !/\s$/.test(prev) ? `${prev} ${text}` : `${prev}${text}`));
+  });
+
+  const handleSend = useCallback(async () => {
+    if (dictation.listening) {
+      // Sending mid-recording: transcribe first and send it along.
+      const spoken = await dictation.stop(false);
+      const text = spoken ? (input && !/\s$/.test(input) ? `${input} ${spoken}` : `${input}${spoken}`) : input;
+      setInput(text);
+      doSend(text, pendingImages);
+      return;
+    }
     doSend(input, pendingImages);
-  }, [input, pendingImages, doSend]);
+  }, [input, pendingImages, doSend, dictation.listening, dictation.stop]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -519,12 +535,36 @@ export function ChatPanel({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           placeholder={
-            sessionId
-              ? 'Ask about a paper, paste a URL or image, or use a prompt below...'
-              : 'Create or select a session to start chatting'
+            dictation.listening
+              ? 'Listening… click Stop when you’re done'
+              : sessionId
+                ? 'Ask about a paper, paste a URL or image, or use a prompt below...'
+                : 'Create or select a session to start chatting'
           }
           disabled={!sessionId || isStreaming}
         />
+        {(dictation.interim || dictation.error) && (
+          <div className={dictation.error ? 'pr-dictation-note pr-dictation-error' : 'pr-dictation-note'}>
+            {dictation.error || dictation.interim}
+          </div>
+        )}
+        <div className="pr-chat-actions">
+        {dictation.supported && (
+          <button
+            type="button"
+            className={dictation.listening ? 'pr-mic-btn pr-mic-on' : 'pr-mic-btn'}
+            onClick={dictation.toggle}
+            disabled={!sessionId || isStreaming || dictation.transcribing}
+            title={dictation.listening ? 'Stop voice input' : 'Voice input'}
+            aria-label={dictation.listening ? 'Stop voice input' : 'Start voice input'}
+            aria-pressed={dictation.listening}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/>
+            </svg>
+            {dictation.listening ? 'Stop' : 'Voice'}
+          </button>
+        )}
         {isStreaming ? (
           <button
             className="pr-chat-send-btn pr-stop-button"
@@ -541,6 +581,7 @@ export function ChatPanel({
             Send
           </button>
         )}
+        </div>
       </div>
     </div>
   );

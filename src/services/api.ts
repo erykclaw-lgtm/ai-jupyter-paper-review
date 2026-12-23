@@ -441,3 +441,26 @@ export function exportPdf(path: string): Promise<void> {
 export function exportLatex(path: string): Promise<void> {
   return downloadExport('export-latex', path, '.tex');
 }
+
+/**
+ * Transcribe a WAV recording on the Jupyter server's Mac (on-device).
+ */
+export async function transcribeAudio(wav: Blob, lang: string): Promise<string> {
+  const settings = getSettings();
+  const headers = streamHeaders(settings);
+  headers['Content-Type'] = 'audio/wav';
+  const response = await fetch(
+    `${apiUrl('transcribe')}?lang=${encodeURIComponent(lang)}`,
+    { method: 'POST', headers, body: wav },
+  );
+  let data: any = {};
+  try {
+    data = await response.json();
+  } catch {
+    // non-JSON error page
+  }
+  if (!response.ok) {
+    throw new Error(data.error || `Transcription failed: HTTP ${response.status}`);
+  }
+  return data.text || '';
+}
