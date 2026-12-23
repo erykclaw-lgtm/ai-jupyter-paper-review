@@ -26,7 +26,15 @@ const PROMPTS: Prompt[] = [
     needsUrl: true,
     template: `Fetch this paper and help me go through it: {url}
 
-Create a Jupyter notebook that walks through the paper step by step. For each section:
+Create a Jupyter notebook that walks through the paper step by step.
+
+Start the notebook, right after the title and paper link, with a short **At a Glance** section before any detailed introduction or breakdown:
+- **The problem**: what the paper sets out to solve and why it matters, in 2–3 sentences.
+- **Core method**: the key idea in a few sentences of plain language, plus its single most important equation if there is one.
+- **Results**: the headline findings with concrete numbers (benchmarks, baselines beaten, by how much), and any important caveats.
+Keep it to roughly a minute's read: no derivations or code yet. Then move on to the thorough introduction and section-by-section breakdown.
+
+For each section of the breakdown:
 
 - **Math**: Go through all of the math carefully. Derive every equation step by step, including any hidden or skipped steps. When common theorems, identities, or techniques are used (e.g. Jensen's inequality, chain rule on expectations, matrix inversion lemma), state them explicitly and walk through their application in context.
 - **Intuition**: Explain the reasoning and motivation behind each design choice in detail — why did the authors do it this way? What's the geometric, statistical, or information-theoretic intuition?

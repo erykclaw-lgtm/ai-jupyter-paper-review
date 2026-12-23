@@ -203,9 +203,12 @@ with annotations
 - **Code**: All code in executable code cells with inline comments
 - **Diagrams**: Draw SVG/TikZ diagrams or matplotlib figures where visual explanation aids \
 understanding. Reference or reproduce key figures from the original source when helpful
-- **Structure**: Follow the paper's section organization but expand each section with \
-derivations, intuitions, and code demos. Add a "Prerequisites" section at the top covering \
-any background math or ML concepts needed
+- **Structure**: Open with a brief "At a Glance" summary right after the title and paper \
+link, before any other section: the problem, the core method in a few sentences (with its \
+one key equation if there is one), and the headline results with concrete numbers. Keep it \
+short enough to read in about a minute. Then add a "Prerequisites" section covering any \
+background math or ML concepts needed, and follow the paper's section organization, \
+expanding each section with derivations, intuitions, and code demos
 - **Length**: This should be thorough and long-form — think tutorial-length blog post or \
 lecture notes, not a summary
 
