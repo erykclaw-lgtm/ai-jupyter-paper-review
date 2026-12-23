@@ -8,8 +8,8 @@
 # needs, then you start the app with ./start.sh.
 #
 # What it does:
-#   1. Installs the server + lab extension into the miniforge Python
-#      (the same interpreter ./start.sh runs JupyterLab from).
+#   1. Installs the server + lab extension into .venv-server, or into the Python
+#      named by PAPER_REVIEW_PYTHON (the one ./start.sh runs JupyterLab from).
 #   2. Installs the optional openai-codex SDK from PyPI so GPT/Codex models
 #      work.
 #   3. Installs (or updates) the optional Antigravity CLI (agy) so Gemini
@@ -17,29 +17,23 @@
 #   4. Installs JS deps and builds the frontend.
 #   5. Creates the "paper-review" kernel venv (./create_kernel.sh).
 #
-# Requirements: either miniforge or a python3 on PATH.
+# Requirements: python3 (3.10+) and Node.js 18+ on PATH.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# Clear any conflicting PYTHONPATH (mirrors start.sh).
-unset PYTHONPATH
-
 # ── Pick the Python that runs the server ───────────────────────────────────
-# Prefer miniforge (what start.sh uses) so the extension + Codex SDK land in
-# the same interpreter that serves JupyterLab. Fall back to python3 on PATH.
-MINIFORGE_PY="/usr/local/bin/python3"
-if [ -x "$MINIFORGE_PY" ]; then
-  PYTHON="$MINIFORGE_PY"
-else
-  PYTHON="$(command -v python3 || true)"
+. "$SCRIPT_DIR/server-python.sh"
+if ! find_server_python; then
+  python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null \
+    || { echo "ERROR: Python 3.10 or newer is needed." >&2; exit 1; }
+  echo "Creating the server's Python environment in .venv-server..."
+  python3 -m venv "$SCRIPT_DIR/.venv-server"
+  PYTHON="$SCRIPT_DIR/.venv-server/bin/python"
 fi
-if [ -z "$PYTHON" ]; then
-  echo "ERROR: no python3 found (looked for miniforge and PATH)." >&2
-  exit 1
-fi
+export PATH="$(dirname "$PYTHON"):$PATH"      # jlpm and jupyter come with it
 
 echo "=== Paper Review Setup ==="
 echo "  Server Python: $PYTHON ($("$PYTHON" --version 2>&1))"
@@ -49,7 +43,6 @@ echo ""
 echo "[1/5] Installing the extension (pip install -e .)..."
 "$PYTHON" -m pip install -q --upgrade pip
 "$PYTHON" -m pip install -q -e .
-"$PYTHON" -m jupyter labextension develop . --overwrite
 echo ""
 
 # ── 2. openai-codex SDK (optional GPT/Codex provider) ──────────────────────
@@ -87,6 +80,7 @@ echo ""
 echo "[4/5] Installing JS deps and building the frontend..."
 jlpm install
 jlpm build
+"$PYTHON" -m jupyter labextension develop . --overwrite
 echo ""
 
 # ── 5. Kernel venv ───────────────────────────────────────────────────────────
@@ -94,5 +88,8 @@ echo "[5/5] Creating the Paper Review kernel..."
 bash "$SCRIPT_DIR/create_kernel.sh"
 echo ""
 
+for tool in claude pandoc tectonic; do
+  command -v "$tool" >/dev/null 2>&1 || echo "  [warn] $tool isn't installed; see Requirements in the README." >&2
+done
 echo "=== Setup complete ==="
 echo "  Start the app with:  ./start.sh"

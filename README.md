@@ -11,7 +11,8 @@ Give Claude a paper URL (arXiv, DOI, PDF) and it produces a comprehensive tutori
 - **Pedagogical explanations** written in the voice of a seminar instructor
 - **Background prerequisites** section covering any advanced concepts used
 - **Related work synthesis** via web search for blog posts, follow-up papers, and errata
-- **Exercises with answers** at the end of each notebook for self-assessment
+- **At a Glance** summary first: the problem, the core method and the results
+- **Exercises with answers**, where the prompt asks for them
 
 The extension runs as a sidebar panel in JupyterLab with a chat interface, session management, a prompt bank for common actions, and a notebook browser.
 
@@ -47,10 +48,48 @@ The Claude Agent SDK maintains a persistent Claude Code process per session, so 
 
 ## Requirements
 
-- **Python 3.10+**
-- **Node.js 18+** (for building the frontend extension)
-- **Claude Code CLI** installed and authenticated (`npm install -g @anthropic-ai/claude-code`)
-- **JupyterLab 4.x**
+- **Python 3.10+** and **Node.js 18+**
+- **Claude Code CLI**, installed and signed in: `npm install -g @anthropic-ai/claude-code`, then run `claude` once
+- **pandoc** and **tectonic** for PDF export (`brew install pandoc tectonic`)
+
+Optional:
+
+- A ChatGPT account for GPT models: `npm install -g @openai/codex`, then `codex login`
+- A Google account for Gemini models: `setup.sh` installs the Antigravity CLI; run `agy` once to sign in
+- macOS 26 with Xcode for the Voice button, which transcribes on your Mac
+- tmux, so `start.sh` can run JupyterLab in the background
+
+The extension works on macOS and Linux. The Voice button and `service.sh` are macOS only.
+
+## Setup
+
+```bash
+git clone https://github.com/erykclaw-lgtm/ai-jupyter-paper-review.git
+cd ai-jupyter-paper-review
+
+./setup.sh      # once, and again after updating
+./start.sh      # open JupyterLab
+```
+
+`setup.sh` can be run again safely. It:
+
+1. Creates a Python environment for the server in `.venv-server` and installs JupyterLab and the extension there. To use a Python you already have, such as conda, set `PAPER_REVIEW_PYTHON=/path/to/python3` for both scripts.
+2. Installs the optional **openai-codex** SDK for GPT models.
+3. Installs or updates the optional **Antigravity CLI** (`agy`), with Google's official installer, for Gemini models.
+4. Builds the frontend.
+5. Creates the **paper-review** kernel in `.venv`, where review notebooks run (NumPy, SciPy, Matplotlib, Pandas, scikit-learn, Seaborn, SymPy, and where available JAX, transformers and PyTorch).
+
+The Paper Review panel opens in the right sidebar.
+
+### Keep it running, and use it from other devices (optional, macOS)
+
+```bash
+./service.sh                # run in the background, now and at every login
+./service.sh --tailscale    # also open it to your own Tailscale devices
+./service.sh --stop         # undo
+```
+
+It makes a sign-in token in `remote/.remote-token`, which git ignores. `PAPER_REVIEW_PORT` changes the port (default 8888). Never expose this server to the internet: anyone who can sign in can run code on your computer.
 
 ### Durable Claude auth (recommended for an always-on server)
 
@@ -69,39 +108,12 @@ outside the repo). The server picks it up on the next message, with no restart.
 `./set-claude-token.sh --remove` switches back to the normal CLI login. The
 `CLAUDE_CODE_OAUTH_TOKEN` environment variable, if set, takes precedence.
 
-## Setup
-
-```bash
-git clone <repo-url>
-cd ai-jupyter-paper-review
-
-./setup.sh
-```
-
-`setup.sh` is idempotent and does everything in one shot:
-
-1. Installs the server + lab extension into the server's Python (`pip install -e .`).
-2. Installs the optional **openai-codex** SDK from PyPI so GPT/Codex models work. Without it, only Claude models appear.
-3. Installs (or updates) the optional **Antigravity CLI** (`agy`) with Google's official installer so Gemini models work. Sign in once by running `agy` in a terminal and choosing Google sign-in; Gemini 4 Neon needs a Google AI Pro or Ultra plan.
-4. Installs JS deps and builds the frontend (`jlpm install && jlpm build`).
-5. Creates the **paper-review** kernel venv (NumPy, SciPy, Matplotlib, Pandas, scikit-learn, Seaborn, SymPy, JAX, transformers, and where available PyTorch).
-
-Then start the app:
-
-```bash
-./start.sh
-```
-
-The Paper Review panel will auto-open in the right sidebar.
-
 ## Usage
 
 1. **Create a session** using the "+ New" button in the Sessions area
 2. **Send a paper URL** in the chat or use the **Prompts** menu for common actions:
    - *Guided Walkthrough* — step-by-step review of one paper with math derivations, intuition, and code demos
    - *Multi-Paper Survey* — synthesize several papers into one unified survey/review notebook
-   - *Quick Summary* — shorter overview of a paper
-   - *Search Related Work* — find related papers and resources
 3. **Watch Claude work** — the chat shows streaming text, tool usage indicators, and progress
 4. **View notebooks** in the Notebooks tab — click to open in JupyterLab's main area
 5. **Rename sessions** by double-clicking the session title
@@ -126,6 +138,11 @@ ai-jupyter-paper-review/
 │   ├── __init__.py               # Extension registration
 │   ├── handlers.py               # Tornado API handlers
 │   ├── claude_bridge.py          # Claude Agent SDK integration
+│   ├── codex_bridge.py           # GPT models
+│   ├── antigravity_bridge.py     # Gemini models
+│   ├── paper_fetcher.py          # Fetches papers from arXiv, DOI and PDF links
+│   ├── transcribe.py             # Voice button (macOS)
+│   ├── updater.py                # Keeps the CLIs and SDKs current
 │   └── session_manager.py        # Session CRUD wrapper
 ├── data/                         # Runtime data (gitignored)
 │   ├── reviews/                  # Generated review notebooks
@@ -134,7 +151,9 @@ ai-jupyter-paper-review/
 ├── jupyter-config/               # Jupyter server config
 ├── setup.sh                      # One-shot environment setup
 ├── create_kernel.sh              # Kernel setup script (called by setup.sh)
-├── start.sh                      # Dev startup script (miniforge-specific)
+├── start.sh                      # Starts JupyterLab (in tmux if installed)
+├── service.sh                    # Optional: run in the background on macOS
+├── server-python.sh              # Picks the server's Python; used by the scripts above
 ├── package.json                  # JS dependencies
 ├── pyproject.toml                # Python package config
 └── tsconfig.json                 # TypeScript config
@@ -195,7 +214,7 @@ The server keeps every backend current so new models show up on their own
   hours. A new release is applied only when nothing is streaming and either no
   notebook kernels are running or it's 3-5am. It is then smoke-tested in a fresh
   interpreter (imports the bridges, lists GPT models live, one tiny Claude round
-  trip, `pip check`). A pass restarts the server (launchd brings it back); a
+  trip, `pip check`). A pass restarts the server (under `service.sh`, launchd brings it back); a
   failure rolls back and that release is skipped until a newer one ships.
 
 `GET /api/paper-review/updates` shows the last check. Set
@@ -208,7 +227,7 @@ The review instructions are defined in `jupyter_paper_review/claude_bridge.py` i
 
 ### Claude Code Permissions
 
-Claude Code runs with `bypassPermissions` mode, giving it full access to read, write, and execute within the `reviews/` directory. The allowed tools are: WebSearch, WebFetch, Bash, Read, Edit, Write, Grep, Glob.
+Claude Code runs in `bypassPermissions` mode so it can work without stopping to ask. It starts in the `reviews/` directory but isn't confined to it: it can read, write and run commands as you. Only open papers you trust, and keep the server private. The allowed tools are: WebSearch, WebFetch, Bash, Read, Edit, Write, Grep, Glob.
 
 The Antigravity CLI gets the equivalent trust (`--dangerously-skip-permissions`), run from the `reviews/` directory. agy has no system-prompt flag, so the review instructions are sent at the start of each new Gemini conversation, and pasted images are passed as file paths for the agent to open.
 

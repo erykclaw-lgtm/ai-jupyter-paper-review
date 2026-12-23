@@ -10,6 +10,7 @@ __pycache__/
 dist/
 build/
 .venv/
+.venv-server/
 
 # Node
 node_modules/
@@ -18,12 +19,11 @@ package-lock.json
 # Jupyter
 .ipynb_checkpoints/
 
-# User data (reviews, sessions)
-data/reviews/
-data/sessions/
+# User data (reviews, sessions, attachments)
+data/
 
 # Environment / secrets
-# Local server logs and remote-access token (never commit)
+# Local server logs and sign-in token (never commit)
 remote/
 .env
 .env.*

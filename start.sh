@@ -1,35 +1,16 @@
 #!/usr/bin/env bash
 # Start Paper Review JupyterLab with clean Python environment
 
-# Use miniforge Python explicitly
-PYTHON="/usr/local/bin/python3"
-JUPYTER="/usr/local/bin/jupyter-lab"
-
-# Clear any conflicting PYTHONPATH
-unset PYTHONPATH
-
-# Find nvm node bin (needed for claude CLI shim)
-NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-NVM_NODE_BIN=""
-if [ -d "$NVM_DIR/versions/node" ]; then
-  # Pick newest node that has claude installed
-  for ver in $(ls -r "$NVM_DIR/versions/node/" 2>/dev/null); do
-    if [ -x "$NVM_DIR/versions/node/$ver/bin/claude" ]; then
-      NVM_NODE_BIN="$NVM_DIR/versions/node/$ver/bin"
-      break
-    fi
-  done
-fi
-
-# Ensure miniforge bin, node (for claude CLI), and system bins are in PATH
-export PATH="/usr/local/bin${NVM_NODE_BIN:+:$NVM_NODE_BIN}:/usr/local/bin:$PATH"
-
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
+. "$SCRIPT_DIR/server-python.sh"
+find_server_python || { echo "Run ./setup.sh first."; exit 1; }
+JUPYTER="$(dirname "$PYTHON")/jupyter-lab"
+export PATH="$(server_path):$PATH"
 
 echo "Starting Paper Review..."
-echo "  Python: $($PYTHON --version)"
-echo "  JupyterLab: $($JUPYTER --version)"
+echo "  Python: $("$PYTHON" --version)"
+echo "  JupyterLab: $("$JUPYTER" --version)"
 echo ""
 
 NEWEST_SRC=$(find src style -name "*.ts" -o -name "*.tsx" -o -name "*.css" 2>/dev/null | xargs ls -t 2>/dev/null | head -1)
@@ -48,8 +29,8 @@ echo "Linking extension..."
 jupyter labextension develop . --overwrite || { echo "Extension link failed"; exit 1; }
 echo ""
 
-if [ -n "$TMUX" ]; then
-  echo "Already in tmux — starting JupyterLab here..."
+if [ -n "${TMUX:-}" ] || ! command -v tmux >/dev/null 2>&1; then
+  echo "Starting JupyterLab here..."
   exec "$JUPYTER" "$@"
 fi
 
@@ -59,11 +40,11 @@ if tmux has-session -t "$SESSION" 2>/dev/null; then
   echo "Restarting existing tmux session '$SESSION'..."
   tmux send-keys -t "$SESSION" C-c ""
   sleep 1
-  tmux send-keys -t "$SESSION" "unset PYTHONPATH && export PATH=\"/usr/local/bin${NVM_NODE_BIN:+:$NVM_NODE_BIN}:/usr/local/bin:\$PATH\" && cd \"$SCRIPT_DIR\" && \"$JUPYTER\"" Enter
+  tmux send-keys -t "$SESSION" "unset PYTHONPATH && export PATH=\"$PATH\" && cd \"$SCRIPT_DIR\" && \"$JUPYTER\"" Enter
 else
   echo "Creating tmux session '$SESSION'..."
   tmux new-session -d -s "$SESSION" \
-    "unset PYTHONPATH; export PATH=\"/usr/local/bin${NVM_NODE_BIN:+:$NVM_NODE_BIN}:/usr/local/bin:\$PATH\"; cd \"$SCRIPT_DIR\"; \"$JUPYTER\""
+    "unset PYTHONPATH; export PATH=\"$PATH\"; cd \"$SCRIPT_DIR\"; \"$JUPYTER\""
 fi
 
 echo "JupyterLab running in tmux session '$SESSION'"

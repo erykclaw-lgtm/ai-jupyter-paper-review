@@ -4,7 +4,7 @@
   "description": "A JupyterLab extension for reviewing academic papers with Claude Code",
   "private": true,
   "license": "MIT",
-  "homepage": "https://github.com/your-org/jupyter-paper-review",
+  "homepage": "https://github.com/erykclaw-lgtm/ai-jupyter-paper-review",
   "keywords": [
     "jupyter",
     "jupyterlab",

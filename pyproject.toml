@@ -14,7 +14,8 @@ dependencies = [
     "jupyterlab>=4.0.0,<5",
     "tornado>=6.0",
     "claude-agent-sdk>=0.2.0",
-    "nbconvert>=7.0",
+    # 7.18 needs turbohtml, which fails to load on an Intel Python on Apple silicon
+    "nbconvert>=7.0,<7.18",
     # PDF export: convert notebook SVG figures to PDF without Inkscape
     # (pure-Python, no native deps).
     "svglib>=1.5",
@@ -28,4 +29,4 @@ dependencies = [
 exclude = ["/data"]
 
 [tool.hatch.build.targets.wheel.shared-data]
-"jupyter-config" = "etc/jupyter"
+"jupyter-config" = "etc/jupyter/jupyter_server_config.d"
