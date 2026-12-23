@@ -244,6 +244,7 @@ class SessionInfo:
     # Provider-specific resume IDs. Only one is set at a time based on
     # which provider the session's current model belongs to.
     codex_thread_id: str | None = None
+    antigravity_conversation_id: str | None = None
 
 
 @dataclass
@@ -256,6 +257,45 @@ class ClientEntry:
     # Effort the client was constructed with. The SDK has no set_effort(), so
     # changing it requires rebuilding the client (see _get_or_create_client).
     effort: str | None = None
+    # Fingerprint of the long-lived token the client was spawned with (None =
+    # the CLI's own keychain login). A new/rotated token forces a rebuild.
+    auth: str | None = None
+
+
+# Where a long-lived token from `claude setup-token` can be stored. Kept
+# outside the repo; the CLAUDE_CODE_OAUTH_TOKEN env var takes precedence.
+TOKEN_FILE = os.path.expanduser("~/.config/paper-review/claude-oauth-token")
+
+
+def long_lived_token() -> str | None:
+    """Return the long-lived Claude token, if one is configured.
+
+    The CLI's interactive login (macOS keychain) occasionally gets wiped,
+    which breaks every Claude call until the user runs /login again. A token
+    from `claude setup-token` is meant for unattended use and doesn't depend
+    on that keychain entry. It's read fresh on every call, so dropping the
+    file in place takes effect without a server restart.
+    """
+    tok = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip()
+    if tok:
+        return tok
+    try:
+        with open(TOKEN_FILE) as f:
+            tok = f.read().strip()
+        return tok or None
+    except FileNotFoundError:
+        return None
+    except Exception as e:
+        _debug(f"  Could not read {TOKEN_FILE}: {e}")
+        return None
+
+
+def _token_fingerprint(tok: str | None) -> str | None:
+    if not tok:
+        return None
+    import hashlib
+
+    return hashlib.sha256(tok.encode()).hexdigest()[:12]
 
 
 class SessionStream:
@@ -417,6 +457,11 @@ class ClaudeBridge:
         the ``Claude Code-credentials`` service. We read whichever is present.
         Returns ``None`` if no token can be found.
         """
+        # 0. Long-lived token from `claude setup-token`, if configured.
+        token = long_lived_token()
+        if token:
+            return token
+
         # 1. Credentials file (Linux / some installs).
         cred_path = os.path.expanduser("~/.claude/.credentials.json")
         if os.path.exists(cred_path):
@@ -503,8 +548,13 @@ class ClaudeBridge:
             with urllib.request.urlopen(self._models_request(token), timeout=10) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
-            if e.code != 401:
+            if e.code not in (401, 403):
                 raise
+            if long_lived_token():
+                # A misconfigured/revoked long-lived token. Don't spawn the
+                # CLI (it would use the same env token); just degrade.
+                _debug(f"  Models API returned {e.code} for long-lived token — using fallback list")
+                return list(self._FALLBACK_MODELS)
             # Expired access token — have the CLI refresh it, then retry once.
             _debug("  Models API returned 401 (token expired) — refreshing via CLI")
             self._refresh_oauth_via_cli()
@@ -561,6 +611,10 @@ class ClaudeBridge:
                 return list(self._FALLBACK_MODELS)
 
             self._models_cache = models
+            # A fallback result usually means auth is broken; cache it only
+            # briefly so the live list returns soon after the user fixes it.
+            if models == list(self._FALLBACK_MODELS):
+                now -= self._MODEL_CACHE_TTL_S - 60
             self._models_cache_ts = now
             return models
 
@@ -688,6 +742,9 @@ class ClaudeBridge:
 
         # Ensure node is on PATH for the claude shim
         env = {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "128000"}
+        token = long_lived_token()
+        if token:
+            env["CLAUDE_CODE_OAUTH_TOKEN"] = token
         if cli_path:
             cli_bin_dir = os.path.dirname(os.path.realpath(cli_path))
             node_bin_dir = os.path.dirname(cli_bin_dir) if cli_bin_dir.endswith("/bin") else cli_bin_dir
@@ -761,15 +818,20 @@ class ClaudeBridge:
 
         if session_id in self._clients:
             entry = self._clients[session_id]
-            if entry.connected and entry.effort == session.effort:
+            auth = _token_fingerprint(long_lived_token())
+            if (
+                entry.connected
+                and entry.effort == session.effort
+                and entry.auth == auth
+            ):
                 _debug(f"  Reusing existing client for session {session_id}")
                 return entry
             if entry.connected:
-                # Effort changed — ClaudeAgentOptions is fixed at construction,
-                # so the client has to be rebuilt to pick up the new value.
+                # Effort or auth changed — ClaudeAgentOptions is fixed at
+                # construction, so the client has to be rebuilt.
                 _debug(
-                    f"  Effort changed ({entry.effort} -> {session.effort}); "
-                    f"rebuilding client for {session_id}"
+                    f"  Options changed (effort {entry.effort} -> {session.effort}, "
+                    f"auth {entry.auth} -> {auth}); rebuilding client for {session_id}"
                 )
                 await self._close_client(session_id)
 
@@ -789,6 +851,7 @@ class ClaudeBridge:
             client=client,
             lock=asyncio.Lock(),
             effort=session.effort,
+            auth=_token_fingerprint(long_lived_token()),
         )
 
         await client.connect()

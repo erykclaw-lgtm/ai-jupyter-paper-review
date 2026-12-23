@@ -22,6 +22,12 @@ except ImportError:
     CODEX_AVAILABLE = False
     CodexBridge = None  # type: ignore
 
+from .antigravity_bridge import (
+    AntigravityBridge,
+    antigravity_available,
+    is_antigravity_model,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -56,6 +62,8 @@ class BridgeRouter:
         # Codex is lazy — only instantiate when first needed, so a missing
         # openai-codex install doesn't break the Claude flow.
         self._codex: "CodexBridge | None" = None
+        # Antigravity (Gemini) is lazy too — needs the `agy` CLI installed.
+        self._antigravity: "AntigravityBridge | None" = None
         # ClaudeBridge handles disk layout (reviews_dir, sessions_dir)
         self.reviews_dir = self.claude.reviews_dir
 
@@ -69,16 +77,28 @@ class BridgeRouter:
             self._codex = CodexBridge(self.data_dir, server_root=self.server_root)
         return self._codex
 
+    @property
+    def antigravity(self) -> "AntigravityBridge":
+        if self._antigravity is None:
+            self._antigravity = AntigravityBridge(
+                self.data_dir, server_root=self.server_root
+            )
+        return self._antigravity
+
+    def _secondary_bridges(self):
+        """The non-Claude bridges that have been instantiated so far."""
+        return [b for b in (self._codex, self._antigravity) if b is not None]
+
     def _bridge_for_model(self, model: str | None):
+        if is_antigravity_model(model):
+            return self.antigravity
         return self.codex if _is_codex_model(model) else self.claude
 
     def _bridge_for_session(self, session_id: str):
         # Look at the session's persisted model to decide. Use claude's
-        # JSON reader (both bridges read the same files).
+        # JSON reader (all bridges read the same files).
         sess = self.claude.get_session(session_id)
-        if sess and _is_codex_model(sess.model):
-            return self.codex
-        return self.claude
+        return self._bridge_for_model(sess.model if sess else None)
 
     # ---- pass-through to the right bridge ----
     async def start_message(self, session_id, message, model=None, images=None, effort=None):
@@ -94,7 +114,7 @@ class BridgeRouter:
 
     def get_stream_status(self, session_id):
         # Check both bridges — only one will have an active stream
-        for b in (self.claude, self._codex) if self._codex else (self.claude,):
+        for b in (self.claude, *self._secondary_bridges()):
             status = b.get_stream_status(session_id)
             if status.get("active") or status.get("event_count", 0) > 0:
                 return status
@@ -106,8 +126,8 @@ class BridgeRouter:
 
     async def shutdown(self):
         await self.claude.shutdown()
-        if self._codex is not None:
-            await self._codex.shutdown()
+        for b in self._secondary_bridges():
+            await b.shutdown()
 
     # Session storage — delegated to ClaudeBridge (single source of truth).
     # Both bridges read/write the same files; routing them through one keeps
@@ -125,9 +145,9 @@ class BridgeRouter:
         # ClaudeBridge.list_sessions inspects _streams to mark active.
         # We need to merge in codex's active streams too.
         sessions = self.claude.list_sessions()
-        if self._codex is not None:
+        for b in self._secondary_bridges():
             for s in sessions:
-                stream = self._codex._streams.get(s["session_id"])
+                stream = b._streams.get(s["session_id"])
                 if stream and not stream.done:
                     s["streaming"] = True
         return sessions
@@ -143,11 +163,17 @@ class BridgeRouter:
                 await self._codex._close_entry(session_id)
             except Exception:
                 pass
+        if self._antigravity is not None:
+            try:
+                await self._antigravity.forget_session(session_id)
+            except Exception:
+                pass
         return await self.claude.delete_session(session_id)
 
 
 # Singleton router instance
 _bridge: BridgeRouter | None = None
+_updater = None  # AutoUpdater, created in setup_handlers
 _session_mgr: SessionManager | None = None
 _server_root: str | None = None
 
@@ -347,8 +373,9 @@ class SessionHandler(APIHandler):
 class ModelsHandler(APIHandler):
     """GET /api/paper-review/models — List available models (Claude + GPT).
 
-    Both providers are discovered live: Claude from the Anthropic models API
-    (via the CLI's OAuth token) and GPT from the Codex SDK. New releases
+    All providers are discovered live: Claude from the Anthropic models API
+    (via the CLI's OAuth token), GPT from the Codex SDK, and Gemini from the
+    Antigravity CLI (`agy models`). New releases
     appear automatically with no code change. Each provider falls back to a
     static list if its live lookup fails.
     """
@@ -369,7 +396,21 @@ class ModelsHandler(APIHandler):
                 models.extend(codex_models)
             except Exception as e:
                 _debug(f"Could not fetch Codex models live: {e}")
+
+        if antigravity_available():
+            try:
+                models.extend(await bridge.antigravity.list_models())
+            except Exception as e:
+                _debug(f"Could not fetch Antigravity models live: {e}")
         self.finish(json.dumps({"models": models}))
+
+
+class UpdatesHandler(APIHandler):
+    """GET /api/paper-review/updates — what the auto-updater last did."""
+
+    @web.authenticated
+    async def get(self):
+        self.finish(json.dumps(_updater.status if _updater else {"enabled": False}))
 
 
 class NotebooksHandler(APIHandler):
@@ -824,6 +865,14 @@ def setup_handlers(web_app):
     # Initialize bridge with data dir and server root
     bridge = _get_bridge(data_dir, server_root=server_root)
 
+    # Keep every backend's CLI and SDK current (see updater.py).
+    global _updater
+    from tornado.ioloop import IOLoop
+    from .updater import AutoUpdater
+
+    _updater = AutoUpdater(bridge, kernel_manager=web_app.settings.get("kernel_manager"))
+    IOLoop.current().add_callback(_updater.start)
+
     # Register shutdown hook to clean up SDK clients
     import atexit
 
@@ -847,6 +896,7 @@ def setup_handlers(web_app):
         (route("sessions"), SessionsHandler),
         (route(r"sessions/(.+)"), SessionHandler),
         (route("models"), ModelsHandler),
+        (route("updates"), UpdatesHandler),
         (route("notebooks"), NotebooksHandler),
         (route(r"attachments/(.+)"), AttachmentHandler),
         (route("export-pdf"), ExportPdfHandler),

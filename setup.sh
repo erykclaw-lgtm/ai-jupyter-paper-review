@@ -12,8 +12,10 @@
 #      (the same interpreter ./start.sh runs JupyterLab from).
 #   2. Installs the optional openai-codex SDK from PyPI so GPT/Codex models
 #      work.
-#   3. Installs JS deps and builds the frontend.
-#   4. Creates the "paper-review" kernel venv (./create_kernel.sh).
+#   3. Installs (or updates) the optional Antigravity CLI (agy) so Gemini
+#      models work.
+#   4. Installs JS deps and builds the frontend.
+#   5. Creates the "paper-review" kernel venv (./create_kernel.sh).
 #
 # Requirements: either miniforge or a python3 on PATH.
 
@@ -44,17 +46,17 @@ echo "  Server Python: $PYTHON ($("$PYTHON" --version 2>&1))"
 echo ""
 
 # ── 1. Server + lab extension (editable) ───────────────────────────────────
-echo "[1/4] Installing the extension (pip install -e .)..."
+echo "[1/5] Installing the extension (pip install -e .)..."
 "$PYTHON" -m pip install -q --upgrade pip
 "$PYTHON" -m pip install -q -e .
 "$PYTHON" -m jupyter labextension develop . --overwrite
 echo ""
 
 # ── 2. openai-codex SDK (optional GPT/Codex provider) ──────────────────────
-echo "[2/4] Setting up the Codex SDK (GPT models)..."
+echo "[2/5] Setting up the Codex SDK (GPT models)..."
 # openai-codex is published on PyPI (>=0.144) with a matched cli-bin — no
 # more git clone needed.
-"$PYTHON" -m pip install -q --upgrade "openai-codex>=0.144"
+"$PYTHON" -m pip install -q --upgrade "openai-codex>=0.170"
 # Verify so a broken install fails loudly here, not at runtime as an HTTP 409.
 if "$PYTHON" -c "import openai_codex" 2>/dev/null; then
   echo "      Codex SDK ready."
@@ -63,14 +65,32 @@ else
 fi
 echo ""
 
-# ── 3. Frontend ─────────────────────────────────────────────────────────────
-echo "[3/4] Installing JS deps and building the frontend..."
+# ── 3. Antigravity CLI (optional Gemini provider) ──────────────────────────
+echo "[3/5] Setting up the Antigravity CLI (Gemini models)..."
+AGY="$HOME/.local/bin/agy"
+if [ -x "$AGY" ] || command -v agy >/dev/null 2>&1; then
+  AGY="$(command -v agy 2>/dev/null || echo "$AGY")"
+  "$AGY" update </dev/null || echo "      [warn] agy update failed; continuing." >&2
+else
+  # Google's official installer: verifies the download's checksum and
+  # installs to ~/.local/bin/agy.
+  curl -fsSL https://antigravity.google/cli/install.sh | bash \
+    || echo "      [warn] Antigravity CLI install failed — Gemini models will be unavailable." >&2
+fi
+if [ -x "$AGY" ]; then
+  echo "      agy $("$AGY" --version 2>/dev/null) ready. If you haven't signed in yet,"
+  echo "      run 'agy' once in a terminal and choose Google sign-in."
+fi
+echo ""
+
+# ── 4. Frontend ─────────────────────────────────────────────────────────────
+echo "[4/5] Installing JS deps and building the frontend..."
 jlpm install
 jlpm build
 echo ""
 
-# ── 4. Kernel venv ───────────────────────────────────────────────────────────
-echo "[4/4] Creating the Paper Review kernel..."
+# ── 5. Kernel venv ───────────────────────────────────────────────────────────
+echo "[5/5] Creating the Paper Review kernel..."
 bash "$SCRIPT_DIR/create_kernel.sh"
 echo ""
 

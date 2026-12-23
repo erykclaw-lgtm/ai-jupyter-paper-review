@@ -192,7 +192,9 @@ class CodexBridge:
                 # latest GPT leads — mirrors Claude leading with opus-4-8.
                 models.sort(
                     key=lambda x: (
-                        tuple(-n for n in _gpt_family_version(x["id"])[1]),
+                        # Pad so "6" compares as 6.0.0 (older than 6.2),
+                        # not as a shorter — and therefore smaller — tuple.
+                        tuple(-n for n in (_gpt_family_version(x["id"])[1] + (0, 0, 0))[:3]),
                         _gpt_family_version(x["id"])[0],
                         x["id"],
                     )
